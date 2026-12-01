@@ -340,7 +340,8 @@ _uv_elf_interp_libc() {
         _interp="$(od -An -t c -j "$_poff" -N "$_psz" "$_f" 2>/dev/null | tr -d ' \n')"
         case "$_interp" in
             *ld-musl-*) echo musl; return 0 ;;
-            *ld-linux*) echo glibc; return 0 ;;
+            # POWER glibc's loader is ld64.so.2, not ld-linux*.
+            *ld-linux*|*/ld64.so.2*) echo glibc; return 0 ;;
             *) return 1 ;;
         esac
     done
