@@ -9,7 +9,9 @@ running them.
 from __future__ import annotations
 
 import json
+import struct
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -42,6 +44,34 @@ def test_current_target_refuses_musl_ppc64le(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     with pytest.raises(RuntimeError, match="unsupported architecture"):
         pm.store.current_target()
+
+
+@pytest.mark.platforms("linux")
+def test_glibc_ppc64le_with_a_musl_cross_loader_keeps_the_glibc_target(monkeypatch, tmp_path):
+    """POWER glibc's loader is /lib64/ld64.so.2, not ld-linux*: the userland's
+    ELF interpreter must still say glibc, so a musl cross toolchain on disk
+    (the last-resort musl evidence) cannot make the host look musl."""
+    import pm.store
+
+    loader = b"/lib64/ld64.so.2\0"
+    header = b"\x7fELF" + bytes([2, 1, 1]) + bytes(9) + struct.pack(
+        "<HHIQQQIHHHHHH", 3, 21, 1, 0, 64, 0, 0, 64, 56, 1, 0, 0, 0)
+    program = struct.pack("<IIQQQQQQ", 3, 4, 120, 0, 0, len(loader), len(loader), 1)
+    fake_sh = tmp_path / "sh"
+    fake_sh.write_bytes(header + program + loader)
+    real_glob = Path.glob
+
+    def glob(self, pattern):
+        if self == Path("/lib") and pattern == "ld-musl-*.so.1":
+            return iter([Path("/lib/ld-musl-powerpc64le.so.1")])
+        return real_glob(self, pattern)
+
+    monkeypatch.setattr(Path, "glob", glob)
+    monkeypatch.setattr(pm.store, "_native_linux_uses_musl",
+                        lambda: pm.store._elf_loader_is_musl(fake_sh))
+    monkeypatch.setattr(pm.store, "_native_machine", lambda: "ppc64le")
+    monkeypatch.setattr(pm.store, "_is_bionic_libc", lambda: False)
+    assert pm.store.current_target() == TARGET
 
 
 def test_machine_matches_binary_ppc64le_elf(tmp_path):

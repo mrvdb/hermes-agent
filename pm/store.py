@@ -135,7 +135,8 @@ def _elf_loader_is_musl(binary: Path) -> bool | None:
                     loader = handle.read(size).rstrip(b"\0")
                     if b"ld-musl-" in loader:
                         return True
-                    if b"ld-linux" in loader:
+                    # POWER glibc's loader is ld64.so.2, not ld-linux*.
+                    if b"ld-linux" in loader or b"/ld64.so.2" in loader:
                         return False
                     return None
     except (OSError, IndexError, KeyError, struct.error):
